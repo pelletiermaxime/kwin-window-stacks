@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+script_dir="${XDG_DATA_HOME:-$HOME/.local/share}/kwin/scripts/windowstacks"
+[[ -f "$script_dir/contents/ui/main.qml" ]] || {
+    printf 'Install the Window Stacks package before running this command.\n' >&2
+    exit 1
+}
+qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded windowstacks >/dev/null
+fresh=$(mktemp -d "${XDG_RUNTIME_DIR:?}/windowstacks-reload-XXXXXX")
+cp -a "$script_dir/contents/ui" "$fresh/ui"
+
+# Migrate only the old conflicting default, preserving any custom assignment.
+cancel=$(kreadconfig6 --file kglobalshortcutsrc --group kwin --key WindowStacksCancel)
+if [[ "$cancel" == Meta+Ctrl+Esc,* ]]; then
+    dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel \
+        org.kde.KGlobalAccel.setForeignShortcut \
+        'array:string:kwin,WindowStacksCancel,KWin,Window Stacks: cancel selection' \
+        array:int32:419430400 >/dev/null
+fi
+
+printf 'Reloading Window Stacks; current stacks will be dissolved.\n'
+qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript windowstacks >/dev/null
+script_id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadDeclarativeScript \
+    "$fresh/ui/main.qml" windowstacks)
+[[ "$script_id" =~ ^[0-9]+$ ]] || { printf 'Failed to load Window Stacks.\n' >&2; exit 1; }
+kwriteconfig6 --file kwinrc --group Plugins --key windowstacksEnabled true
+qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.start
+[[ $(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded windowstacks) == true ]]
+printf 'Window Stacks loaded from a fresh QML path. No logout required.\n'

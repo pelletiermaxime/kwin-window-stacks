@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+output_count=1
+if [[ $# -gt 0 ]]; then
+    if [[ $# -ne 2 || "$1" != --screens || ! "$2" =~ ^[1-8]$ ]]; then
+        printf 'Usage: %s [--screens 1-8]\n' "$0" >&2
+        exit 2
+    fi
+    output_count=$2
+fi
+: "${XDG_RUNTIME_DIR:?Run this from your Wayland desktop session}"
+: "${WAYLAND_DISPLAY:?Run this from your Wayland desktop session}"
+exec 9> "$XDG_RUNTIME_DIR/kwin-stacks-launcher.lock"
+if ! flock -n 9 || [[ -e "$XDG_RUNTIME_DIR/kwin-stacks-test" || -e "$XDG_RUNTIME_DIR/kwin-stacks-test.lock" ]]; then
+    printf 'A KWin stacks test session or its socket already exists. Close that session before launching another.\n' >&2
+    exit 1
+fi
+if [[ ! -x "$project_dir/tests/build/demo" || "$project_dir/tests/demo.cpp" -nt "$project_dir/tests/build/demo" || "$project_dir/tests/build.sh" -nt "$project_dir/tests/build/demo" ]]; then
+    printf 'Building the native Wayland demo…\n'
+    bash "$project_dir/tests/build.sh"
+fi
+runtime_dir=$(mktemp -d /tmp/kwin-stacks-XXXXXX)
+mkdir -p "$runtime_dir/config" "$runtime_dir/data/kwin/scripts"
+ln -s "$project_dir" "$runtime_dir/data/kwin/scripts/windowstacks"
+cat > "$runtime_dir/config/kwinrc" <<'CONFIG'
+[Plugins]
+windowstacksEnabled=true
+[Windows]
+Placement=Smart
+[MouseBindings]
+CommandAllKey=Meta
+CONFIG
+cat > "$runtime_dir/config/kglobalshortcutsrc" <<'SHORTCUTS'
+[kwin]
+WindowStacksJoin=Meta+S,none,Window Stacks: select / add window
+SHORTCUTS
+printf '%s\n' "$runtime_dir" > "$project_dir/tests/last-session"
+printf 'Isolated KWin test session: %s\n' "$runtime_dir"
+printf '%s\n' \
+    'Three native Wayland demo windows will open inside the KWin window.' \
+    'Meta+S: select the first window, then focus another and press again to group.' \
+    'Click tabs or scroll the strip to switch. Drag the strip to move the stack.' \
+    'Meta+Ctrl+U: detach the active tab. Meta+Ctrl+Shift+U: dissolve the stack.' \
+    'Close the outer KWin window to end this isolated test session.'
+export WINDOW_STACKS_RUNTIME="$runtime_dir"
+export XDG_CONFIG_HOME="$runtime_dir/config"
+export XDG_DATA_HOME="$runtime_dir/data"
+export WINDOW_STACKS_PROJECT="$project_dir"
+export WINDOW_STACKS_OUTPUTS="$output_count"
+exec dbus-run-session -- bash -c '
+    printf "%s\n" "$DBUS_SESSION_BUS_ADDRESS" > "$WINDOW_STACKS_RUNTIME/bus"
+    export QT_LOGGING_RULES="kwin_scripting.debug=true"
+    kwin_wayland --wayland-display "$WAYLAND_DISPLAY" --socket kwin-stacks-test \
+        --width 1200 --height 800 --output-count "$WINDOW_STACKS_OUTPUTS" --no-lockscreen --no-kactivities \
+        > "$WINDOW_STACKS_RUNTIME/kwin.log" 2>&1 &
+    compositor_pid=$!
+    demo_pid=
+    cleanup() {
+        [[ -z "$demo_pid" ]] || kill "$demo_pid" 2>/dev/null || true
+        kill "$compositor_pid" 2>/dev/null || true
+    }
+    trap cleanup EXIT
+    trap '\''exit 130'\'' INT TERM
+    ready=false
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        if ! kill -0 "$compositor_pid" 2>/dev/null; then break; fi
+        if [[ -S "$XDG_RUNTIME_DIR/kwin-stacks-test" ]] && qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation >/dev/null 2>&1; then
+            ready=true
+            break
+        fi
+        sleep 0.1
+    done
+    if [[ "$ready" != true ]]; then
+        printf "KWin failed to become ready. See %s/kwin.log\n" "$WINDOW_STACKS_RUNTIME" >&2
+        exit 1
+    fi
+    WAYLAND_DISPLAY=kwin-stacks-test QT_QPA_PLATFORM=wayland \
+        "$WINDOW_STACKS_PROJECT/tests/build/demo" > "$WINDOW_STACKS_RUNTIME/demo.log" 2>&1 &
+    demo_pid=$!
+    wait "$compositor_pid"
+'

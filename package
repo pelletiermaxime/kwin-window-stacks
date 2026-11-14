@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+mkdir -p build
+rm -f build/windowstacks.kwinscript
+zip -q -r build/windowstacks.kwinscript metadata.json LICENSE contents -x '*/.*' '*~'
+printf 'Package: %s/build/windowstacks.kwinscript\n' "$PWD"

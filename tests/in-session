@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+test_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+runtime_dir=$(cat "$test_dir/last-session")
+[[ "$runtime_dir" == /tmp/kwin-stacks-* && -f "$runtime_dir/bus" ]] || exit 1
+export DBUS_SESSION_BUS_ADDRESS="$(cat "$runtime_dir/bus")"
+export WAYLAND_DISPLAY=kwin-stacks-test
+export QT_QPA_PLATFORM=wayland
+export XDG_CONFIG_HOME="$runtime_dir/config"
+export XDG_DATA_HOME="$runtime_dir/data"
+exec "$@"
