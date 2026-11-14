@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls as Controls
+import org.kde.kirigami as Kirigami
 
 Window {
     id: bar
@@ -118,9 +119,22 @@ Window {
                         radius: 4
                         color: controller.current === modelData.window ? "#455a78" : tabMouse.containsMouse ? "#333c4b" : "#292f39"
                         border.color: controller.current === modelData.window ? "#8bbcff" : "transparent"
-                        Text {
-                            anchors.fill: parent
+                        Kirigami.Icon {
+                            id: appIcon
+                            anchors.left: parent.left
                             anchors.leftMargin: 9
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16
+                            height: 16
+                            source: modelData.window ? modelData.window.icon : ""
+                            fallback: "application-x-executable"
+                        }
+                        Text {
+                            anchors.left: appIcon.right
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.leftMargin: 6
                             anchors.rightMargin: 9
                             verticalAlignment: Text.AlignVCenter
                             text: modelData.window ? modelData.window.caption : ""
