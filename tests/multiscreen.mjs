@@ -90,6 +90,7 @@ try {
     checkPair(state,right,'second output while first focused');
     await clickFirstTab(state,right); state=await snapshot('clicked right stack');
     assert(state.active===right[0],'Clicking second output strip selects its first tab');
+    checkPair(state,right,'second output after switching tabs without moving the pointer');
     checkPair(state,left,'first output while second focused');
 
     await activate(left[0]); state=await snapshot('before moving first stack');

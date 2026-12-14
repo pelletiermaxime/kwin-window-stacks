@@ -19,6 +19,13 @@ Item {
     property bool barVisible: false
     property bool closingFocused: false
 
+    // A restored window can be missing from windowAt() for a frame or longer.
+    function retryVisibility() {
+        if (!barVisible && current) manager.windowRevision++;
+    }
+    Timer { id: frameRetry; interval: 16; onTriggered: root.retryVisibility() }
+    Timer { id: fallbackRetry; interval: 120; onTriggered: root.retryVisibility() }
+
     function ownsFocus(window) {
         while (window) {
             if (window === current) return true;
@@ -87,6 +94,8 @@ Item {
         changing = false;
         place();
         manager.windowRevision++;
+        frameRetry.restart();
+        fallbackRetry.restart();
     }
 
     function cycle(delta) {
